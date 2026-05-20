@@ -6,6 +6,9 @@
   <title>Malik Decoration Service — Billing Management</title>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.6.0/jspdf.plugin.autotable.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/js-arabic-reshaper@1.0.0/index.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/bidi-js@1.0.3/dist/bidi.min.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Nastaliq+Urdu:wght@400;700&display=swap" rel="stylesheet">
@@ -1124,8 +1127,18 @@ function removeItemFromBill(idx) {
 }
 
 function updateAdvance(val) {
-  state.bill.advance = parseFloat(val) || 0;
-  renderPage();
+  const adv = parseFloat(val) || 0;
+  state.bill.advance = adv;
+  
+  // Update only the summary rows and total/remaining values without full re-render
+  const total = billTotal(state.bill.items);
+  const rem = remaining(state.bill.items, adv);
+  
+  const advVal = document.querySelector('.summary-row.advance .val');
+  if (advVal) advVal.textContent = `− ${formatPKR(adv)}`;
+  
+  const remVal = document.querySelector('.summary-row.remaining .val');
+  if (remVal) remVal.textContent = formatPKR(rem);
 }
 
 function clearBill() {
@@ -1409,79 +1422,81 @@ function viewBill(id) {
   const rem = remaining(b.items, adv);
 
   const body = `
-    <div class="inv-header">
-      <div class="left">
-        <div class="biz">MALIK DECORATION SERVICE</div>
-        <div class="addr">13/1 Sector 5G, Saeedabad Baldia Town, Karachi</div>
+    <div id="invoice-capture-area" style="background:#ffffff; padding:0; margin:0;">
+      <div class="inv-header">
+        <div class="left">
+          <div class="biz">MALIK DECORATION SERVICE</div>
+          <div class="addr">13/1 Sector 5G, Saeedabad Baldia Town, Karachi</div>
+        </div>
+        <div class="right">
+          <div class="inv-lbl">INVOICE</div>
+          <div class="inv-meta">${billId(b.id)}</div>
+          <div class="inv-meta">${fmtDate(b.date) || '—'}</div>
+        </div>
       </div>
-      <div class="right">
-        <div class="inv-lbl">INVOICE</div>
-        <div class="inv-meta">${billId(b.id)}</div>
-        <div class="inv-meta">${fmtDate(b.date) || '—'}</div>
+      <div class="inv-meta-grid">
+        <div class="inv-meta-cell">
+          <div class="inv-meta-label">Bill Number</div>
+          <div class="inv-meta-value">${billId(b.id)}</div>
+        </div>
+        <div class="inv-meta-cell">
+          <div class="inv-meta-label">Customer</div>
+          <div class="inv-meta-value">${esc(b.customer)}</div>
+        </div>
+        <div class="inv-meta-cell">
+          <div class="inv-meta-label">Phone</div>
+          <div class="inv-meta-value">${esc(b.phone || '—')}</div>
+        </div>
+        <div class="inv-meta-cell">
+          <div class="inv-meta-label">Event</div>
+          <div class="inv-meta-value">${esc(b.event || '—')} ${b.date ? '· ' + fmtDate(b.date) : ''}</div>
+        </div>
       </div>
-    </div>
-    <div class="inv-meta-grid">
-      <div class="inv-meta-cell">
-        <div class="inv-meta-label">Bill Number</div>
-        <div class="inv-meta-value">${billId(b.id)}</div>
-      </div>
-      <div class="inv-meta-cell">
-        <div class="inv-meta-label">Customer</div>
-        <div class="inv-meta-value">${esc(b.customer)}</div>
-      </div>
-      <div class="inv-meta-cell">
-        <div class="inv-meta-label">Phone</div>
-        <div class="inv-meta-value">${esc(b.phone || '—')}</div>
-      </div>
-      <div class="inv-meta-cell">
-        <div class="inv-meta-label">Event</div>
-        <div class="inv-meta-value">${esc(b.event || '—')} ${b.date ? '· ' + fmtDate(b.date) : ''}</div>
-      </div>
-    </div>
-    <div class="inv-table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th>#</th>
-            <th>Item</th>
-            <th>Rate</th>
-            <th>Qty</th>
-            <th style="text-align:right;">Amount</th>
-          </tr>
-        </thead>
-        <tbody>
-          ${b.items.map((it, i) => `
+      <div class="inv-table-wrap">
+        <table>
+          <thead>
             <tr>
-              <td>${i + 1}</td>
-              <td class="urdu">${esc(it.name)}</td>
-              <td>${formatPKR(it.rate)}</td>
-              <td>${it.qty}</td>
-              <td style="text-align:right;font-weight:600;">${formatPKR(it.qty * it.rate)}</td>
+              <th>#</th>
+              <th>Item</th>
+              <th>Rate</th>
+              <th>Qty</th>
+              <th style="text-align:right;">Amount</th>
             </tr>
-          `).join('')}
-        </tbody>
-      </table>
-    </div>
-    <div class="inv-totals">
-      <div class="inv-total-row">
-        <span class="lbl">Sub Total</span>
-        <span class="val">${formatPKR(total)}</span>
+          </thead>
+          <tbody>
+            ${b.items.map((it, i) => `
+              <tr>
+                <td>${i + 1}</td>
+                <td class="urdu">${esc(it.name)}</td>
+                <td>${formatPKR(it.rate)}</td>
+                <td>${it.qty}</td>
+                <td style="text-align:right;font-weight:600;">${formatPKR(it.qty * it.rate)}</td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
       </div>
-      <div class="inv-total-row advance">
-        <span class="lbl">Advance Paid</span>
-        <span class="val">− ${formatPKR(adv)}</span>
+      <div class="inv-totals">
+        <div class="inv-total-row">
+          <span class="lbl">Sub Total</span>
+          <span class="val">${formatPKR(total)}</span>
+        </div>
+        <div class="inv-total-row advance">
+          <span class="lbl">Advance Paid</span>
+          <span class="val">− ${formatPKR(adv)}</span>
+        </div>
+        <div class="inv-total-row grand divider">
+          <span class="lbl">TOTAL</span>
+          <span class="val">${formatPKR(total)}</span>
+        </div>
+        <div class="inv-total-row remaining">
+          <span class="lbl">Remaining</span>
+          <span class="val">${formatPKR(rem)}</span>
+        </div>
       </div>
-      <div class="inv-total-row grand divider">
-        <span class="lbl">TOTAL</span>
-        <span class="val">${formatPKR(total)}</span>
+      <div class="inv-footer-note">
+        Thank you for choosing Malik Decoration Service · Karachi · 13/1 Sector 5G, Saeedabad Baldia Town
       </div>
-      <div class="inv-total-row remaining">
-        <span class="lbl">Remaining</span>
-        <span class="val">${formatPKR(rem)}</span>
-      </div>
-    </div>
-    <div class="inv-footer-note">
-      Thank you for choosing Malik Decoration Service · Karachi · 13/1 Sector 5G, Saeedabad Baldia Town
     </div>
   `;
 
@@ -1500,163 +1515,94 @@ function printInvoice() {
 }
 
 // ─── PDF GENERATION ───
-function generatePDF(id) {
+function processUrduText(text) {
+  if (!text) return '';
+  try {
+    const reshaper = window.ArabicReshaper || { reshape: (s) => s };
+    const reshaped = (typeof reshaper.reshape === 'function') ? reshaper.reshape(text) : (typeof reshaper.convertArabic === 'function' ? reshaper.convertArabic(text) : text);
+    if (window.bidiJs) {
+      const bidi = window.bidiJs();
+      return bidi.getVisual(reshaped);
+    }
+    return reshaped.split('').reverse().join('');
+  } catch (err) {
+    console.error('Urdu processing error:', err);
+    return text;
+  }
+}
+
+async function generatePDF(id) {
   const b = state.bills.find(x => x.id === id);
   if (!b) return;
 
-  const { jsPDF } = window.jspdf;
-  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  // 1. Render invoice in modal first to ensure data is populated
+  viewBill(id); 
+  
+  // 2. Wait for fonts and rendering
+  await new Promise(r => setTimeout(r, 600));
 
-  const W = 210, mg = 14, boxW = W - mg * 2;
+  const originalElement = document.getElementById('invoice-capture-area');
+  if (!originalElement) {
+    alert('Could not find invoice content.');
+    return;
+  }
 
-  // Header background
-  doc.setFillColor(26, 25, 22);
-  doc.rect(0, 0, W, 52, 'F');
+  // 3. Create a temporary container for the clone
+  const workerContainer = document.createElement('div');
+  workerContainer.style.position = 'absolute';
+  workerContainer.style.left = '-9999px';
+  workerContainer.style.top = '0';
+  workerContainer.style.width = '800px'; // Standard width for capture
+  document.body.appendChild(workerContainer);
 
-  // Gold accent line
-  doc.setFillColor(193, 127, 58);
-  doc.rect(0, 52, W, 2.5, 'F');
+  // 4. Clone the element and clean up styles for capture
+  const clone = originalElement.cloneNode(true);
+  clone.style.maxHeight = 'none';
+  clone.style.overflow = 'visible';
+  clone.style.height = 'auto';
+  workerContainer.appendChild(clone);
 
-  // Business name
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(18);
-  doc.setTextColor(193, 127, 58);
-  doc.text('MALIK DECORATION SERVICE', mg, 18);
+  try {
+    // 5. Capture the clone (which has full height)
+    const canvas = await html2canvas(clone, {
+      scale: 2,
+      useCORS: true,
+      logging: false,
+      backgroundColor: '#ffffff',
+      height: clone.scrollHeight,
+      windowHeight: clone.scrollHeight
+    });
 
-  // Address
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(9);
-  doc.setTextColor(155, 153, 143);
-  doc.text('13/1 Sector 5G, Saeedabad Baldia Town, Karachi', mg, 25);
+    const imgData = canvas.toDataURL('image/png');
+    const { jsPDF } = window.jspdf;
+    
+    // 6. Create PDF (A4 size)
+    const doc = new jsPDF('p', 'mm', 'a4');
+    const pdfWidth = doc.internal.pageSize.getWidth();
+    const pdfHeight = doc.internal.pageSize.getHeight();
+    
+    const imgProps = doc.getImageProperties(imgData);
+    const canvasHeightInMm = (imgProps.height * pdfWidth) / imgProps.width;
 
-  // INVOICE label
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(26);
-  doc.setTextColor(80, 78, 75);
-  doc.text('INVOICE', W - mg, 18, { align: 'right' });
+    // 7. Add content. If it's longer than a page, scale it down slightly to fit 
+    // or just let it overflow (usually fitting is better for invoices)
+    let finalHeight = canvasHeightInMm;
+    if (finalHeight > pdfHeight - 10) {
+        // Option A: Scale down to fit one page if it's close
+        // finalHeight = pdfHeight - 10;
+    }
 
-  // Bill ID and date
-  doc.setFontSize(9);
-  doc.setTextColor(155, 153, 143);
-  doc.text(billId(b.id), W - mg, 29, { align: 'right' });
-  doc.text(fmtDate(b.date) || '—', W - mg, 35, { align: 'right' });
-
-  // Customer info box
-  const ciy = 62;
-  doc.setFillColor(249, 248, 245);
-  doc.setDrawColor(210, 208, 200);
-  doc.rect(mg, ciy, boxW, 30, 'FD');
-
-  // Dividers inside customer box
-  doc.line(mg + boxW / 2, ciy, mg + boxW / 2, ciy + 30);
-  doc.line(mg, ciy + 15, mg + boxW, ciy + 15);
-
-  const labels = ['CUSTOMER', 'PHONE', 'EVENT', 'DATE'];
-  const values = [b.customer, b.phone || '—', b.event || '—', fmtDate(b.date) || '—'];
-  const cols = [mg + 4, mg + boxW / 2 + 4];
-  const rows = [ciy, ciy + 15];
-
-  [0, 1, 2, 3].forEach(i => {
-    const cx = cols[i % 2];
-    const ry = rows[Math.floor(i / 2)];
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(8);
-    doc.setTextColor(155, 153, 143);
-    doc.text(labels[i], cx, ry + 5);
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(10);
-    doc.setTextColor(26, 25, 22);
-    doc.text(String(values[i] || '—'), cx, ry + 11);
-  });
-
-  // Items table
-  const tableRows = b.items.map((it, i) => [
-    i + 1,
-    it.name,
-    'Rs. ' + it.rate,
-    it.qty,
-    'Rs. ' + (it.qty * it.rate).toLocaleString()
-  ]);
-
-  doc.autoTable({
-    startY: 100,
-    head: [['#', 'Item', 'Rate', 'Qty', 'Amount']],
-    body: tableRows,
-    margin: { left: mg, right: mg },
-    headStyles: {
-      fillColor: [26, 25, 22],
-      textColor: [220, 218, 210],
-      fontSize: 9,
-      fontStyle: 'bold'
-    },
-    alternateRowStyles: { fillColor: [249, 248, 245] },
-    columnStyles: {
-      0: { cellWidth: 12 },
-      4: { halign: 'right', fontStyle: 'bold' }
-    },
-    styles: { fontSize: 10, cellPadding: 4 }
-  });
-
-  // Totals box
-  const totalY = doc.lastAutoTable.finalY + 6;
-  const total = billTotal(b.items);
-  const adv = b.advance || 0;
-  const rem = remaining(b.items, adv);
-  const boxH = 52;
-  const valX = mg + boxW - 6;
-  const lblX = mg + 6;
-
-  doc.setFillColor(255, 255, 255);
-  doc.setDrawColor(210, 208, 200);
-  doc.rect(mg, totalY, boxW, boxH, 'FD');
-
-  // Row 1: Sub Total
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(10);
-  doc.setTextColor(107, 104, 96);
-  doc.text('Sub Total:', lblX, totalY + 11);
-  doc.setTextColor(26, 25, 22);
-  doc.setFont('helvetica', 'bold');
-  doc.text('Rs. ' + total.toLocaleString(), valX, totalY + 11, { align: 'right' });
-
-  // Row 2: Advance
-  doc.setFont('helvetica', 'normal');
-  doc.setTextColor(107, 104, 96);
-  doc.text('Advance Paid:', lblX, totalY + 22);
-  doc.setTextColor(46, 125, 50);
-  doc.setFont('helvetica', 'bold');
-  doc.text('- Rs. ' + adv.toLocaleString(), valX, totalY + 22, { align: 'right' });
-
-  // Divider
-  doc.setDrawColor(208, 206, 196);
-  doc.line(mg + 4, totalY + 28, mg + boxW - 4, totalY + 28);
-
-  // Row 3: TOTAL
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(12);
-  doc.setTextColor(26, 25, 22);
-  doc.text('TOTAL:', lblX, totalY + 37);
-  doc.text('Rs. ' + total.toLocaleString(), valX, totalY + 37, { align: 'right' });
-
-  // Row 4: Remaining
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(10);
-  doc.setTextColor(192, 57, 43);
-  doc.text('Remaining:', lblX, totalY + 48);
-  doc.text('Rs. ' + rem.toLocaleString(), valX, totalY + 48, { align: 'right' });
-
-  // Footer
-  const footY = 277;
-  doc.setFillColor(249, 248, 245);
-  doc.rect(0, footY, W, 20, 'F');
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(9);
-  doc.setTextColor(155, 153, 143);
-  doc.text('Thank you for choosing Malik Decoration Service', W / 2, footY + 8, { align: 'center' });
-  doc.text('Karachi · 13/1 Sector 5G, Saeedabad Baldia Town', W / 2, footY + 14, { align: 'center' });
-
-  const filename = `Invoice-${billId(b.id)}-${b.customer.replace(/\s+/g, '-')}.pdf`;
-  doc.save(filename);
+    doc.addImage(imgData, 'PNG', 0, 0, pdfWidth, canvasHeightInMm);
+    
+    const filename = `Invoice-${billId(b.id)}-${b.customer.replace(/\s+/g, '-')}.pdf`;
+    doc.save(filename);
+  } catch (err) {
+    console.error('PDF Generation Error:', err);
+    alert('Error generating PDF. Please try again.');
+  } finally {
+    // 8. Clean up
+    document.body.removeChild(workerContainer);
+  }
 }
 
 // ─── MODAL ───
